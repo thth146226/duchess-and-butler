@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { AdminSignOutContext } from './AdminMfaGate'
 import { useAuth } from '../contexts/AuthContext'
 
 const navItems = [
@@ -30,7 +32,8 @@ const navItems = [
 ]
 
 export default function Sidebar({ active, onNavigate, isOpen, onClose, pendingCount = 0 }) {
-  const { profile, signOut } = useAuth()
+  const { profile, signOut: defaultSignOut } = useAuth()
+  const signOut = useContext(AdminSignOutContext) ?? defaultSignOut
   const role = profile?.role || 'driver'
   const initials = profile?.name?.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase() || 'DB'
 

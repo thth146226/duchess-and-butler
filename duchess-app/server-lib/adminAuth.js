@@ -1,4 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
+import { verifyAdministrativeMfa } from './adminMfa.js'
+import {
+  evaluateAdministrativeAccess,
+  identityEmailFromVerifiedAuthUser,
+} from '../src/lib/adminAllowlist.js'
 
 export class HttpError extends Error {
   constructor(message, statusCode) {
@@ -56,13 +61,20 @@ export async function requireAdminOrOperations(req) {
     throw new HttpError('Forbidden', 403)
   }
 
-  if (profile.active === false) {
-    throw new HttpError('Your account is inactive.', 403)
+  const decision = evaluateAdministrativeAccess({
+    email: identityEmailFromVerifiedAuthUser(user),
+    profile,
+    roleDeniedMessage: 'Only admin and operations users can refresh from RMS.',
+  })
+
+  if (!decision.ok) {
+    throw new HttpError(decision.message, decision.statusCode)
   }
 
-  if (profile.role !== 'admin' && profile.role !== 'operations') {
-    throw new HttpError('Only admin and operations users can refresh from RMS.', 403)
+  const mfa = await verifyAdministrativeMfa(token)
+  if (mfa.ok !== true) {
+    throw new HttpError(mfa.message, mfa.statusCode)
   }
 
-  return { supabase, user, profile }
+  return { supabase, user, profile, administrativeIdentity: decision.email }
 }
