@@ -74,7 +74,7 @@ export function createAdminMfaController({ client, userId, onState, now = Date.n
     if (!alive) return
     clearTimeout(expiryTimer)
     state = next
-    onState({ ...next, userId })
+    onState({ ...next, userId, sessionId: bound?.sessionId })
     if (next.kind === 'allowed') {
       expiryTimer = setTimeout(() => {
         if (!alive || logoutRequested) return
@@ -156,7 +156,13 @@ export function createAdminMfaController({ client, userId, onState, now = Date.n
       publish(signedOut())
       return
     }
-    if (bound?.sessionId !== next.sessionId) verifiedSession = null
+    const sameSession = bound?.sessionId === next.sessionId
+    if (!sameSession || next.aal !== 'aal2') verifiedSession = null
+    // Enrollment verifies outside verify(). Preserve the receipt component
+    // during the SDK event, never the office. The RPC still decides access.
+    const enrolled = sameSession && next.aal === 'aal2' &&
+      event === 'MFA_CHALLENGE_VERIFIED' && state.kind === 'enrollment_required'
+    if (enrolled) verifiedSession = next.sessionId
     authSuspended = false
     if (bound?.token === next.token && event !== 'USER_UPDATED' && event !== 'PASSWORD_RECOVERY') return
     // Preserve the mounted page during ordinary same-session JWT rotation.
@@ -164,7 +170,9 @@ export function createAdminMfaController({ client, userId, onState, now = Date.n
     const keep = event === 'TOKEN_REFRESHED' && next.aal === 'aal2' && bound?.sessionId === next.sessionId && state.kind === 'allowed' && state.expiry > now()
     ++generation
     bound = next
-    if (!keep) publish(checking())
+    const keepReceipt = sameSession && next.aal === 'aal2' && event === 'TOKEN_REFRESHED' &&
+      state.kind === 'challenge' && state.accessPending
+    if (!keep && !enrolled && !keepReceipt) publish(checking())
     queueCheck()
   }
   async function start() {

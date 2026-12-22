@@ -78,7 +78,7 @@ export default function AdminMfaGate({ userId, children }) {
     checking: 'Checking administrative authentication…',
     challenge: visibleState.accessPending
       ? 'Your code was verified, but administrative access is still pending. If your authenticator was recently approved, sign out and sign in again. Otherwise, use your approved authenticator or contact your administrator.'
-      : 'Enter the six-digit code from your authenticator app.',
+      : 'Open Google Authenticator and enter the 6-digit code for Duchess & Butler.',
     enrollment_required: 'Set up your authenticator for administrative access. Existing authenticators must be kept.',
     unavailable: 'Administrative authentication could not be verified. Please try again.',
     signed_out: 'Your administrative session is not available. Sign out and sign in again.',
@@ -88,11 +88,11 @@ export default function AdminMfaGate({ userId, children }) {
   return (
     <div style={S.wrapper}>
       <div style={S.card}>
-        <h1 style={S.logo}>Duchess &amp; Butler</h1>
+        <div style={S.logo}>Duchess &amp; Butler</div>
         <div style={S.subtitle}>TWO-FACTOR AUTHENTICATION</div>
-        <p role="status" style={S.message}>{message}</p>
+        <div role="status" style={S.message}>{message}</div>
         {(visibleState.kind === 'enrollment_required' || (visibleState.kind === 'challenge' && visibleState.accessPending && factors.length === 1)) && (
-          <MfaMigration key={userId} userId={userId} enrollment={visibleState.kind === 'enrollment_required'}
+          <MfaMigration key={visibleState.sessionId} userId={userId} enrollment={visibleState.kind === 'enrollment_required'}
             verifiedId={factors.length === 1 ? selected : ''} styles={S} recheck={retry} />
         )}
         {visibleState.kind === 'challenge' && (
@@ -104,9 +104,10 @@ export default function AdminMfaGate({ userId, children }) {
                 </select>
               </label>
             )}
-            <label style={{...S.label, marginBottom:16}}>VERIFICATION CODE
-              <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" autoFocus style={{...S.input, display:'block', marginTop:8, textAlign:'center', fontSize:'28px', letterSpacing:'0.4em', fontFamily:'monospace'}} disabled={busy} />
-            </label>
+            <div style={{ marginBottom: '16px' }}>
+              <label htmlFor="office-totp" style={S.label}>VERIFICATION CODE</label>
+              <input id="office-totp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" autoFocus style={{...S.input, textAlign:'center', fontSize:'28px', letterSpacing:'0.4em', fontFamily:'monospace'}} disabled={busy} />
+            </div>
             {error && !visibleState.accessPending && <p role="alert" style={S.error}>{error}</p>}
             <button type="submit" style={{...S.button, opacity:busy || code.length !== 6 || !selected ? 0.5 : 1, marginBottom:10}} disabled={busy || code.length !== 6 || !selected}>{busy ? 'Verifying…' : 'Verify'}</button>
           </form>

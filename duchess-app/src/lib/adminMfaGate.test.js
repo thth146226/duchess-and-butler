@@ -377,3 +377,37 @@ test('B2 missing logout acknowledgement fails closed', async () => withHarness({
   assert.strictEqual(await h.c.signOut(), false)
   assert.strictEqual(h.state().kind, 'logout_failed')
 }))
+
+test('receipt: native enrollment stays mounted until the pending RPC decision', async () =>
+  withHarness({ firstSession: session({ aal: 'aal1' }), factors: [], result: ok(null) }, async h => {
+    await h.c.start()
+    const first = h.state()
+    assert.strictEqual(first.kind, 'enrollment_required')
+    const index = h.seen.states.length
+    h.setFactors([factor])
+    h.emit('MFA_CHALLENGE_VERIFIED', session({ serial: 2 }))
+    await h.c.check()
+    h.emit('TOKEN_REFRESHED', session({ serial: 3 }))
+    await h.c.check()
+    for (const state of h.seen.states.slice(index)) {
+      assert.strictEqual(state.kind, 'challenge')
+      assert.strictEqual(state.sessionId, SID)
+      assert.strictEqual(state.accessPending, true)
+    }
+    assert.strictEqual(h.state().sessionId, first.sessionId)
+    assert.strictEqual(h.state().accessPending, true)
+    h.emit('SIGNED_IN', session({ sid: SID2 }))
+    await h.c.check()
+    assert.strictEqual(h.state().sessionId, SID2)
+    assert.ok(!h.state().accessPending)
+  }))
+
+test('receipt: a challenge event from a different session cannot mark enrollment pending', async () =>
+  withHarness({ firstSession: session({ aal: 'aal1' }), factors: [], result: ok(null) }, async h => {
+    await h.c.start()
+    h.setFactors([factor])
+    h.emit('MFA_CHALLENGE_VERIFIED', session({ sid: SID2 }))
+    await h.c.check()
+    assert.strictEqual(h.state().kind, 'challenge')
+    assert.ok(!h.state().accessPending)
+  }))
