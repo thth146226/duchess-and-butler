@@ -54,6 +54,21 @@ function watchProfile(client, publish, timeoutMs = 10000) {
       if (cancelRequest === cancel) cancelRequest = undefined
     }
   }
+  async function recover(ticket, work, user = null) {
+    // Retry a transient read once. Never retry a credential or MFA operation.
+    try {
+      const result = await request(ticket, work)
+      const status = Number(result?.status ?? result?.error?.status)
+      if (result?.error?.code === '42501' || ![0, 408, 500, 502, 503, 504].includes(status)) return result
+    } catch (error) {
+      if (failure(error) !== 'unavailable' || Number(error?.status) === 429) throw error
+    }
+    if (disposed || ticket !== generation) return null
+    commit(view('loading', user))
+    await new Promise(resolve => setTimeout(resolve, 900))
+    if (disposed || ticket !== generation) return null
+    return request(ticket, work)
+  }
   async function load(session, event) {
     const ticket = invalidate()
     const user = session?.user
@@ -68,8 +83,8 @@ function watchProfile(client, publish, timeoutMs = 10000) {
       commit(view('loading', user))
     }
     try {
-      const result = await request(ticket, signal => client.from('users')
-        .select('id, name, role, active').eq('id', user.id).abortSignal(signal).maybeSingle())
+      const result = await recover(ticket, signal => client.from('users')
+        .select('id, name, role, active').eq('id', user.id).abortSignal(signal).maybeSingle(), user)
       if (disposed || ticket !== generation) return
       const row = result?.data
       if (result?.error || !result || result.status === 0 || result.status >= 400) {
@@ -93,7 +108,7 @@ function watchProfile(client, publish, timeoutMs = 10000) {
     const ticket = invalidate()
     commit(view('loading'))
     try {
-      const result = await request(ticket, () => client.auth.getSession())
+      const result = await recover(ticket, () => client.auth.getSession())
       if (disposed || generation !== ticket) return
       if (result?.error || !result?.data) commit(view(failure(result?.error)))
       else if (expectedId && result.data.session?.user?.id !== expectedId) {

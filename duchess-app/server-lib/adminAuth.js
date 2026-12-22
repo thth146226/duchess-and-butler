@@ -63,6 +63,7 @@ export async function requireAdminOrOperations(req) {
 
   const decision = evaluateAdministrativeAccess({
     email: identityEmailFromVerifiedAuthUser(user),
+    userId: user?.id,
     profile,
     roleDeniedMessage: 'Only admin and operations users can refresh from RMS.',
   })

@@ -1,15 +1,18 @@
+import sha256 from 'js-sha256'
+
 // Administrative identity allowlist.
 // Email must come from a verified Supabase Auth user (auth.users / getUser).
 // Do not read public.users.email — that column is not part of the contract.
 
 // Fail closed when the five approved identities are not configured.
 // The browser setting is public. Server and SQL checks remain mandatory.
-const configured = process.env.NODE_ENV === 'test'
+const fixtures = process.env.NODE_ENV === 'test' && !process.env.REACT_APP_DUCHESS_ADMIN_BINDINGS
+const configured = fixtures
   ? ["office1@example.invalid", "office2@example.invalid", "office3@example.invalid", "office4@example.invalid", "office5@example.invalid"]
-  : (process.env.REACT_APP_DUCHESS_ADMIN_EMAILS || '').split(',').map(normalizeAdministrativeIdentity)
+  : (process.env.REACT_APP_DUCHESS_ADMIN_BINDINGS || '').split(',').map(normalizeAdministrativeIdentity)
 export const APPROVED_ADMINISTRATIVE_IDENTITIES = Object.freeze(
   configured.length === 5 && new Set(configured).size === 5 &&
-  configured.every(value => /^[^@\s]+@[^@\s]+$/.test(value)) ? configured : []
+  (fixtures || configured.every(value => /^[a-f0-9]{64}$/.test(value))) ? configured : []
 )
 
 const APPROVED_IDENTITY_SET = new Set(APPROVED_ADMINISTRATIVE_IDENTITIES)
@@ -26,9 +29,12 @@ export function identityEmailFromVerifiedAuthUser(authUser) {
   return normalizeAdministrativeIdentity(authUser.email)
 }
 
-export function isApprovedAdministrativeIdentity(email) {
+export function isApprovedAdministrativeIdentity(email, userId) {
   const normalized = normalizeAdministrativeIdentity(email)
-  return normalized.length > 0 && APPROVED_IDENTITY_SET.has(normalized)
+  if (fixtures) return APPROVED_IDENTITY_SET.has(normalized)
+  if (!normalized || typeof userId !== 'string' ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(userId)) return false
+  return APPROVED_IDENTITY_SET.has(sha256(userId + ':' + normalized))
 }
 
 export function normalizeAdministrativeRole(role) {
@@ -58,6 +64,7 @@ export function isDelegatedPortalBoundary({ pathname = '', search = '' } = {}) {
 
 export function evaluateAdministrativeAccess({
   email,
+  userId,
   profile,
   allowedRoles,
   roleDeniedMessage = 'Forbidden',
@@ -123,7 +130,7 @@ export function evaluateAdministrativeAccess({
     }
   }
 
-  if (!APPROVED_IDENTITY_SET.has(normalizedEmail)) {
+  if (!isApprovedAdministrativeIdentity(normalizedEmail, userId)) {
     return {
       ok: false,
       statusCode: 403,
@@ -161,6 +168,7 @@ export function resolveAccessSurface({
   // through merely because the profile is missing or has a different role.
   const decision = evaluateAdministrativeAccess({
     email: identityEmailFromVerifiedAuthUser(authUser),
+    userId: authUser?.id,
     profile,
   })
 

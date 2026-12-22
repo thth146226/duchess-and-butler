@@ -89,15 +89,19 @@ test.each([
   ['mismatch', row(two), 'does not match'],
   ['mixed error and data', { ...row(one), error: { code: '42501' } }, 'was denied'],
 ])('F04 rejects %s without provisioning', async (_, result, message) => {
-  read.mockResolvedValueOnce(result)
+  jest.useFakeTimers()
+  read.mockResolvedValue(result)
   await mount()
+  await advanceRetry()
   expect(host.querySelector('[role=alert]').textContent).toContain(message)
   expect(host.textContent).not.toContain('ready:')
   expect(supabase.auth.signOut).not.toHaveBeenCalled()
 })
 test('F04 network failure can retry without signing out', async () => {
-  read.mockRejectedValueOnce(new TypeError('network'))
+  jest.useFakeTimers()
+  read.mockRejectedValueOnce(new TypeError('network')).mockRejectedValueOnce(new TypeError('network'))
   await mount()
+  await advanceRetry()
   expect(host.textContent).toContain('temporarily unavailable')
   await act(async () => { host.querySelector('button').click() })
   expect(host.textContent).toBe('ready:fixture-one')
@@ -160,11 +164,17 @@ test('F04 timeout aborts the read and ignores its later success', async () => {
   await act(async () => { jest.advanceTimersByTime(10001) })
   expect(signals[0].aborted).toBe(true)
   await act(async () => { pending.resolve(row(one)) })
+  expect(host.textContent).toBe('loading:none')
+  read.mockResolvedValueOnce({ status: 503, error: {} })
+  await advanceRetry()
   expect(host.textContent).toContain('temporarily unavailable')
 })
 test('F04 session error can be retried', async () => {
-  supabase.auth.getSession.mockResolvedValueOnce({ error: { status: 503 }, data: null })
+  jest.useFakeTimers()
+  supabase.auth.getSession.mockResolvedValue({ error: { status: 503 }, data: null })
   await mount()
+  await advanceRetry()
+  supabase.auth.getSession.mockResolvedValue(initial(one))
   expect(host.textContent).toContain('temporarily unavailable')
   await act(async () => { host.querySelector('button').click() })
   expect(host.textContent).toBe('ready:fixture-one')
@@ -187,8 +197,10 @@ test('F04 password login remains delegated to Auth', async () => {
   expect(supabase.auth.signInWithPassword).toHaveBeenCalledTimes(1)
 })
 test.each(['/?token=fixture', '/portal/invite', '/portal/home', '/rewards/demo'])('F04 delegated route %s is not replaced by a staff error', async route => {
+  jest.useFakeTimers()
   read.mockResolvedValue({ data: null, error: { status: 503 }, status: 503 })
   await mount(route)
+  await advanceRetry()
   expect(host.textContent).toBe('unavailable:none')
   expect(last.profile).toBeNull()
 })
@@ -212,4 +224,43 @@ test('F04 a provisioned driver keeps the existing role', async () => {
   read.mockResolvedValue({ data: { ...one, role: 'driver', active: true }, error: null })
   await mount()
   expect(last.profile.role).toBe('driver')
+})
+
+async function advanceRetry() {
+  await act(async () => { jest.advanceTimersByTime(901) })
+}
+describe('15d recovery', () => {
+  beforeEach(() => { jest.useFakeTimers() })
+  test('restores a session after a temporary error', async () => {
+    supabase.auth.getSession.mockResolvedValueOnce({ error: { status: 503 }, data: null })
+    await mount()
+    await advanceRetry()
+    expect(host.textContent).toBe('ready:fixture-one')
+    expect(supabase.auth.getSession).toHaveBeenCalledTimes(2)
+  })
+  test.each(['retry', 'logout', 'switch', 'persistent'])('%s during refresh', async mode => {
+    await mount()
+    read.mockResolvedValueOnce({ status: 503, error: {} })
+    await emit('TOKEN_REFRESHED', session(one))
+    expect(host.textContent).toBe('loading:none')
+    if (mode === 'logout') await emit('SIGNED_OUT', null)
+    if (mode === 'switch') await emit('SIGNED_IN', session(two))
+    if (mode === 'persistent') read.mockResolvedValue({ status: 503, error: {} })
+    await advanceRetry()
+    await advanceRetry()
+    expect(read).toHaveBeenCalledTimes(mode === 'logout' ? 2 : 3)
+    expect(host.textContent).toContain({
+      retry: 'ready:fixture-one', logout: 'signed_out:none',
+      switch: 'ready:fixture-two', persistent: 'temporarily unavailable',
+    }[mode])
+    expect(supabase.auth.signOut).not.toHaveBeenCalled()
+  })
+  test.each([401, 403, 429])('does not retry HTTP %s', async status => {
+    await mount()
+    read.mockResolvedValueOnce({ status, error: {} })
+    await emit('TOKEN_REFRESHED', session(one))
+    await advanceRetry()
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(host.textContent).not.toContain('ready:')
+  })
 })

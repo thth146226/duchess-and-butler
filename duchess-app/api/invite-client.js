@@ -180,6 +180,7 @@ export default async function handler(req, res) {
 
   const decision = evaluateAdministrativeAccess({
     email: identityEmailFromVerifiedAuthUser(callerUser),
+    userId: callerUser?.id,
     profile: callerProfileError || !callerProfile ? null : callerProfile,
     allowedRoles: ['admin'],
   })
