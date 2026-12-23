@@ -120,7 +120,7 @@ function AppInner() {
   const PageComponent = pages[page] || Dashboard
 
   return (
-    <AdminMfaGate key={user.id} userId={user.id}>
+    <AdminMfaGate key={user.id} userId={user.id} email={user.email}>
       <OfficePhotoUploadRuntime />
       <PhotoUploadDiagnosticPanel enabled={diagnosticsVisible} />
       <style>{`

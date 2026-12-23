@@ -126,17 +126,17 @@ test.each([
 
 test('approved active user reaches native challenge, not the legacy flow', async () => {
   const content = await renderSession(approvedUser, approvedProfile)
-  expect(content).toContain('Enter the six-digit code')
+  expect(content).toContain('Open Google Authenticator')
   expectNoOffice(content)
 })
 test('legacy verified marker cannot authorize the office', async () => {
   sessionStorage.setItem('totp_verified', JSON.stringify({ verified: true, timestamp: Date.now() }))
   expectNoOffice(await renderSession(approvedUser, approvedProfile))
-  expect(host.textContent).toContain('Enter the six-digit code')
+  expect(host.textContent).toContain('Open Google Authenticator')
 })
 test('disabled legacy MFA is not a skip path', async () => {
   expectNoOffice(await renderSession(approvedUser, { ...approvedProfile, totp_enabled: false }))
-  expect(host.textContent).toContain('Enter the six-digit code')
+  expect(host.textContent).toContain('Open Google Authenticator')
 })
 test('verified native session reaches office only after the positive RPC', async () => {
   rpcResult = rpcOK(future())
@@ -147,7 +147,8 @@ test('verified native session reaches office only after the positive RPC', async
 test('no native factor blocks access without automatic enrollment or removal', async () => {
   supabase.auth.mfa.listFactors.mockResolvedValue({ data: { totp: [] }, error: null })
   expectNoOffice(await renderSession(approvedUser, approvedProfile))
-  expect(host.textContent).toContain('authorised account migration process')
+  expect(host.textContent).toContain('recover your existing authenticator')
+  expect(host.textContent).not.toContain('Set up authenticator')
   expect(supabase.auth.mfa.enroll).not.toHaveBeenCalled()
   expect(supabase.auth.mfa.unenroll).not.toHaveBeenCalled()
 })
