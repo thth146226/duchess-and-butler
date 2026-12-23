@@ -38,24 +38,24 @@ export default function MfaMigration({ userId, enrollment, verifiedId, styles, r
     } finally { if (ref.current === f) setPending(false) }
   }
   if (proof && (enrollment || proof.id === verifiedId)) return (
-    <section style={{ overflowWrap: 'anywhere', textAlign: 'left' }} aria-live="polite">
+    <section style={{ ...styles.message, overflowWrap: 'anywhere', textAlign: 'left' }} aria-live="polite">
       <strong>Operator review required</strong>
-      <p>Keep this session open. Give only the two references below to the authorised operator within 20 minutes. Never share your QR or login code.</p>
+      <p style={{ margin: '12px 0' }}>Keep this session open. Give only the two references below to the authorised operator within 20 minutes. Never share your QR or login code.</p>
       Factor ID<br /><code>{proof.id}</code><br />Receipt<br /><code>{proof.proof}</code>
-      <p>Once approved, sign out and sign in again with your authenticator.</p>
+      <p style={{ marginTop: 12 }}>Once approved, sign out and sign in again with your authenticator.</p>
     </section>
   )
   return (
     <section style={{ marginBottom: 14 }}>
       {enrollment && !setup && <button type="button" style={styles.button} disabled={pending} onClick={() => act('begin')}>Set up authenticator</button>}
       {enrollment && setup && <form onSubmit={e => { e.preventDefault(); act('verify') }}>
-        {setup.qr ? <><p>Scan privately in your authenticator app. Never share this QR code.</p>
+        {setup.qr ? <><p style={styles.message}>Scan privately in your authenticator app. Never share this QR code.</p>
           <img src={setup.qr} alt="Private authenticator setup QR" width="220" height="220" style={{ maxWidth: '100%', background: 'white' }} /></>
-          : <p>Setup already started. Use the app that scanned the original QR. If unavailable, contact the operator.</p>}
-        <label style={styles.label}>Six-digit code
-          <input style={styles.input} value={code} disabled={pending} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          : <p style={styles.message}>Setup already started. Use the app that scanned the original QR. If unavailable, contact the operator.</p>}
+        <label style={{ ...styles.label, marginTop: 16 }}>VERIFICATION CODE
+          <input placeholder="000000" style={{ ...styles.input, marginTop: 8, textAlign: 'center', fontSize: '28px', letterSpacing: '0.4em', fontFamily: 'monospace' }} value={code} disabled={pending} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         </label>
-        <button style={styles.button} disabled={pending || code.length !== 6}>Verify authenticator</button>
+        <button style={{ ...styles.button, opacity: pending || code.length !== 6 ? 0.5 : 1 }} disabled={pending || code.length !== 6}>Verify authenticator</button>
       </form>}
       {!enrollment && verifiedId && <button type="button" style={styles.secondary} disabled={pending} onClick={() => act('receipt')}>Show approval receipt after verification</button>}
       {pending && <p role="status">Checking authenticator…</p>}
