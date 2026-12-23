@@ -1,6 +1,7 @@
 // v2.1 fleet
 import { useState } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
+import { resolveAccessSurface } from './lib/adminAllowlist'
 import { supabase } from './lib/supabase'
 import Login from './pages/Login'
 import DriverAccess from './pages/DriverAccess'
@@ -17,8 +18,7 @@ import Notes from './pages/Notes'
 import DeliveryPhotos from './pages/Evidences'
 import Paperwork from './pages/Paperwork'
 import DriverLinks from './pages/DriverLinks'
-import TOTPSetup from './pages/TOTPSetup'
-import TOTPVerify from './pages/TOTPVerify'
+import AdminMfaGate from './components/AdminMfaGate'
 import { Team } from './pages/Placeholders'
 import Inventory from './pages/Inventory'
 import Reports from './pages/Reports'
@@ -59,23 +59,15 @@ function AppInner() {
   const [page, setPage] = useState('dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [scheduleRefreshKey, setScheduleRefreshKey] = useState(0)
-  const [totpVerified, setTotpVerified] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('totp_verified')
-      if (!saved) return false
-      const { verified, timestamp } = JSON.parse(saved)
-      const threeHours = 3 * 60 * 60 * 1000
-      if (verified && Date.now() - timestamp < threeHours) return true
-      sessionStorage.removeItem('totp_verified')
-      return false
-    } catch {
-      return false
-    }
+  const accessSurface = resolveAccessSurface({
+    pathname: window.location.pathname,
+    search: window.location.search,
+    authUser: user,
+    profile,
   })
 
-  // Public driver portal — no auth required
-  const params = new URLSearchParams(window.location.search)
-  if (params.get('token')) {
+  // Public driver portal — no auth required. Allowlist does not apply.
+  if (accessSurface.surface === 'driver_portal') {
     return (
       <>
         <DriverAccess />
@@ -85,13 +77,13 @@ function AppInner() {
   }
 
   // Public portal invite — no auth required
-  if (window.location.pathname.startsWith('/portal/invite')) return <PortalInvite />
+  if (accessSurface.surface === 'portal_invite') return <PortalInvite />
 
-  // Authenticated client portal
-  if (window.location.pathname.startsWith('/portal/')) return <ClientPortal />
+  // Authenticated client portal — not an administrative surface
+  if (accessSurface.surface === 'client_portal') return <ClientPortal />
 
   // Legacy rewards portal — token-based, no auth
-  if (window.location.pathname.startsWith('/rewards/')) return <RewardsPortal />
+  if (accessSurface.surface === 'rewards_portal') return <RewardsPortal />
 
   if (loading) return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F7F3EE', fontFamily: "'Cormorant Garamond', serif", fontSize: '22px', color: '#1C1C1E' }}>
@@ -101,53 +93,34 @@ function AppInner() {
 
   if (!user) return <Login />
 
-  if (user && profile) {
-    if (profile.totp_enabled && !totpVerified) {
-      return (
-        <TOTPVerify
-          userId={user.id}
-          onComplete={() => {
-            sessionStorage.setItem('totp_verified', JSON.stringify({
-              verified: true,
-              timestamp: Date.now()
-            }))
-            setTotpVerified(true)
-          }}
-          onSignOut={async () => {
-            setTotpVerified(false)
-            sessionStorage.removeItem('totp_verified')
-            await supabase.auth.signOut()
-          }}
-        />
-      )
-    }
-    if (!profile.totp_enabled) {
-      return (
-        <TOTPSetup
-          onComplete={() => {
-            sessionStorage.setItem('totp_verified', JSON.stringify({
-              verified: true,
-              timestamp: Date.now()
-            }))
-            setTotpVerified(true)
-          }}
-          onSkip={() => {
-            sessionStorage.setItem('totp_verified', JSON.stringify({
-              verified: true,
-              timestamp: Date.now()
-            }))
-            setTotpVerified(true)
-          }}
-        />
-      )
-    }
+  if (accessSurface.surface !== 'administrative_office' ||
+      accessSurface.administrativeAllowlistApplied !== true ||
+      accessSurface.decision?.ok !== true) {
+    const deniedMessage = accessSurface.decision?.code === 'inactive'
+      ? 'Your account is inactive.'
+      : 'This account is not authorised for administrative access.'
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F7F3EE', fontFamily: "'DM Sans', sans-serif", padding: '24px' }}>
+        <div style={{ background: '#fff', border: '1px solid #DDD8CF', borderRadius: '8px', padding: '40px 36px', maxWidth: '420px', textAlign: 'center' }}>
+          <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: '28px', color: '#1C1C1E', marginBottom: '12px' }}>Duchess & Butler</div>
+          <div style={{ fontSize: '14px', color: '#6B6860', lineHeight: 1.5, marginBottom: '20px' }}>{deniedMessage}</div>
+          <button
+            type="button"
+            onClick={async () => { await supabase.auth.signOut() }}
+            style={{ background: '#1C1C1E', color: '#fff', border: 'none', borderRadius: '4px', padding: '10px 18px', fontSize: '13px', cursor: 'pointer', fontFamily: "'DM Sans', sans-serif" }}
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    )
   }
 
   const pages = { dashboard: Dashboard, notifications: Notifications, notes: Notes, evidences: DeliveryPhotos, livejobs: LiveJobs, orders: Orders, schedule: Schedule, inventory: Inventory, paperwork: Paperwork, fleet: Fleet, atacarnet: ATACarnet, labelGenerator: LabelGenerator, reports: Reports, loyalty: Loyalty, driverlinks: DriverLinks, team: Team }
   const PageComponent = pages[page] || Dashboard
 
   return (
-    <>
+    <AdminMfaGate key={user.id} userId={user.id} email={user.email}>
       <OfficePhotoUploadRuntime />
       <PhotoUploadDiagnosticPanel enabled={diagnosticsVisible} />
       <style>{`
@@ -202,7 +175,7 @@ function AppInner() {
           </div>
         </main>
       </div>
-    </>
+    </AdminMfaGate>
   )
 }
 

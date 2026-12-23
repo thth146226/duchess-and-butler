@@ -5,7 +5,12 @@
 // Upserts client_profiles after auth user creation.
 // 2026-05-04
 
-const { createClient } = require('@supabase/supabase-js')
+import { createClient } from '@supabase/supabase-js'
+import { verifyAdministrativeMfa } from '../server-lib/adminMfa.js'
+import {
+  evaluateAdministrativeAccess,
+  identityEmailFromVerifiedAuthUser,
+} from '../src/lib/adminAllowlist.js'
 
 async function getAccessToken(refreshToken) {
   const res = await fetch('https://oauth2.googleapis.com/token', {
@@ -102,7 +107,7 @@ function inviteEmailHtml({ clientName, inviteUrl }) {
 </html>`
 }
 
-module.exports = async function handler(req, res) {
+export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
@@ -153,7 +158,10 @@ module.exports = async function handler(req, res) {
     return res.status(401).json({ error: 'Unauthorised' })
   }
 
-  const callerToken = authHeader.split(' ')[1]
+  const callerToken = authHeader.slice('Bearer '.length).trim()
+  if (!callerToken) {
+    return res.status(401).json({ error: 'Unauthorised' })
+  }
 
   const {
     data: { user: callerUser },
@@ -166,12 +174,24 @@ module.exports = async function handler(req, res) {
 
   const { data: callerProfile, error: callerProfileError } = await supabase
     .from('users')
-    .select('role')
+    .select('role, active')
     .eq('id', callerUser.id)
     .single()
 
-  if (callerProfileError || callerProfile?.role !== 'admin') {
-    return res.status(403).json({ error: 'Forbidden' })
+  const decision = evaluateAdministrativeAccess({
+    email: identityEmailFromVerifiedAuthUser(callerUser),
+    userId: callerUser?.id,
+    profile: callerProfileError || !callerProfile ? null : callerProfile,
+    allowedRoles: ['admin'],
+  })
+
+  if (!decision.ok) {
+    return res.status(decision.statusCode).json({ error: decision.message })
+  }
+
+  const mfa = await verifyAdministrativeMfa(callerToken)
+  if (mfa.ok !== true) {
+    return res.status(mfa.statusCode).json({ error: mfa.message })
   }
 
   // ── Fetch loyalty client ──────────────────────────────────────
