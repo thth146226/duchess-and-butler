@@ -1,3 +1,4 @@
+import sha256 from 'js-sha256'
 import { correlateSession } from './adminMfaGate'
 
 // UX filter only. J and the operator transaction enforce identity independently.
@@ -8,6 +9,16 @@ const cohort = {
   "dbd05697efcb08d44b94b4a5c80e91fc39f7cb252e77b44f1b21b11639f98528": "new",
   "a71fddbe80b36ecd52e2c8a08e58c85c4ab6fd6448ce386443dfbb8f9d98e93b": "existing"
 }
+export function canEnroll(id, email) {
+  return typeof email === 'string' && cohort[sha256(id + ':' + email.trim().toLowerCase())] === 'new'
+}
+
+function privateQr(uri) {
+  // Auth may return literal SVG, including fragment characters in its colours.
+  const raw = /^data:image\/svg\+xml[^,]*,\s*(<.*)$/is.exec(uri)
+  return raw ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(raw[1]) : uri
+}
+
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 async function digest(value) {
   const bytes = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
@@ -33,7 +44,7 @@ export function migration(auth, id, alive) {
     const mode = cohort[await digest(id + ':' + u.email.trim().toLowerCase())]
     guard(mode && (await current()).token === c.token)
     const fs = list.data.all.filter(f => f.factor_type === 'totp')
-    guard(fs.length <= 1 && (!fs.length || uuid.test(fs[0].id)))
+    guard(fs.length === list.data.all.length && fs.length <= 1 && (!fs.length || uuid.test(fs[0].id)))
     return { mode, factor: fs[0], aal: c.aal }
   }
   async function receipt(expected) {
@@ -61,7 +72,7 @@ export function migration(auth, id, alive) {
       guard(!r.error && uuid.test(r.data?.id) && typeof qr === 'string' && /^data:image\/svg\+xml[;,]/i.test(qr))
       const now = await inspect()
       guard(now.factor?.id === r.data.id && now.factor.status === 'unverified')
-      return { id: r.data.id, qr }
+      return { id: r.data.id, qr: privateQr(qr) }
     }),
     verify: (factorId, code) => exclusive(async () => {
       guard(typeof code === 'string' && /^\d{6}$/.test(code))
